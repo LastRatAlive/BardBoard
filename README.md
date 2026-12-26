@@ -390,6 +390,7 @@ effects, and a track started from silence always take effect immediately.
 ### Playlist
 
 - Queue tracks from the soundboard.
+- Queue a whole category with the `+` button next to its name.
 - Drag tracks into the playlist panel.
 - Reorder queued tracks with drag and drop.
 - Shuffle, clear, play queue, or skip.
