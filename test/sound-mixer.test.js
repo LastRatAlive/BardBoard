@@ -72,11 +72,13 @@ describe('Sound mixer', () => {
   test('the oldest sound makes room for a new one, and destroying stops them all', () => {
     const mixer = new SoundMixer();
     const stops = Array.from({ length: MAX_SOUNDS + 1 }, () => createSpy());
-    stops.forEach(stop => mixer.addSound(new PassThrough(), { stop }));
+    const streams = stops.map(() => new PassThrough());
+    stops.forEach((stop, i) => mixer.addSound(streams[i], { stop }));
     assert.equal(mixer.soundCount, MAX_SOUNDS);
     assert.deepEqual(stops.map(stop => stop.calls.length), [1, ...Array(MAX_SOUNDS).fill(0)]);
     mixer.destroy();
-    return nextTurn().then(() => assert.equal(stops.every(stop => stop.calls.length === 1), true));
+    return nextTurn().then(() => assert.equal(stops.every(stop => stop.calls.length === 1), true))
+      .then(() => assert.equal(streams.every(stream => stream.destroyed), true));
   });
 
   test('a failing sound is dropped and the music continues', async () => {

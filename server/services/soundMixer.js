@@ -50,6 +50,7 @@ class SoundMixer extends Readable {
   addSound(stream, { gain = 1, stop = () => {} } = {}) {
     if (this.destroyed || this.readableEnded) {
       stop();
+      stream.destroy();
       return false;
     }
     if (this.sounds.length >= MAX_SOUNDS) this.removeSound(this.sounds[0]);
@@ -64,6 +65,8 @@ class SoundMixer extends Readable {
     if (index < 0) return;
     this.sounds.splice(index, 1);
     sound.stop();
+    // A stream with unread audio would otherwise stay open.
+    sound.stream.destroy();
   }
 
   watch(stream, onEnd) {
@@ -118,13 +121,15 @@ class SoundMixer extends Readable {
   }
 
   mix(base, layers) {
+    if (base && !layers.length && this.musicGain === 1 && this.limiterGain === 1) return base;
+
     const samples = base ? Math.floor(base.length / 2) : FRAME_SAMPLES;
     const mixed = new Float32Array(samples);
 
     if (base) {
       const target = layers.length ? DUCKED : 1;
       const from = this.musicGain;
-      const to = from + Math.max(-DUCK_STEP, Math.min(DUCK_STEP, target - from));
+      const to = Math.abs(target - from) <= DUCK_STEP ? target : from + Math.sign(target - from) * DUCK_STEP;
       for (let i = 0; i < samples; i += 1) {
         mixed[i] = base.readInt16LE(i * 2) * (from + ((to - from) * (i / samples)));
       }
@@ -150,6 +155,7 @@ class SoundMixer extends Readable {
 
   _destroy(error, callback) {
     for (const sound of [...this.sounds]) this.removeSound(sound);
+    this.music?.destroy();
     callback(error);
   }
 }
