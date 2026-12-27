@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
 const { afterEach, beforeEach, describe, mock, test } = require('node:test');
 const { AudioPlayerStatus } = require('@discordjs/voice');
 const { createDiscordAudioService } = require('../server/services/discordAudio');
@@ -111,7 +112,7 @@ function createHarness(options = {}) {
       transcoder.command = command;
       transcoder.args = args;
       transcoder.options = spawnOptions;
-      transcoder.stdout = {};
+      transcoder.stdout = new PassThrough();
       transcoder.kill = createSpy();
       transcoders.push(transcoder);
       return transcoder;
@@ -245,30 +246,67 @@ describe('Discord audio service', () => {
     assert.equal((await service.nowPlaying(CHANNEL_ONE)).elapsed, 4.3);
   });
 
-  test('noise tracks are mixed over the current song with configured gain', async () => {
-    const previousNoiseVolume = process.env.NOISES_VOLUME;
-    process.env.NOISES_VOLUME = '3';
+  test('a noise joins the current song on a mixer and later noises do not restart it', async () => {
     const { service, players, connections, resources, transcoders } = createHarness();
-    try {
-      await service.playAudioInDiscord('Music/theme.mp3', CHANNEL_ONE);
-      assert.equal(await service.playAudioInDiscord('!noises/thunder.wav', CHANNEL_ONE), true);
+    await service.playAudioInDiscord('Music/theme.mp3', CHANNEL_ONE);
+    assert.equal(await service.playAudioInDiscord('!noises/thunder.wav', CHANNEL_ONE), true);
 
-      assert.equal(players.length, 1);
-      assert.equal(connections.length, 1);
-      assert.equal(transcoders.length, 1);
-      assert.deepEqual(transcoders[0].args.slice(0, 6), [
-        '-ss', '2.5',
-        '-i', 'virtual/audio/Music/theme.mp3',
-        '-i', 'virtual/audio/!noises/thunder.wav'
-      ]);
-      assert.match(transcoders[0].args[7], /volume=3/);
-      assert.match(transcoders[0].args[7], /amix=inputs=2/);
-      assert.equal(resources[1].options.metadata.title, 'Music/theme.mp3');
-      assert.equal((await service.nowPlaying(CHANNEL_ONE)).song, 'Music/theme');
-    } finally {
-      if (previousNoiseVolume === undefined) delete process.env.NOISES_VOLUME;
-      else process.env.NOISES_VOLUME = previousNoiseVolume;
-    }
+    assert.equal(players.length, 1);
+    assert.equal(connections.length, 1);
+    assert.deepEqual(transcoders.map(item => item.args.slice(2, 6)), [
+      ['-ss', '2.5', '-i', 'virtual/audio/Music/theme.mp3'],
+      ['-ss', '0', '-i', 'virtual/audio/!noises/thunder.wav']
+    ]);
+    assert.equal(resources[1].options.metadata.title, 'Music/theme.mp3');
+    assert.equal((await service.nowPlaying(CHANNEL_ONE)).song, 'Music/theme');
+
+    await service.playAudioInDiscord('!noises/rain.wav', CHANNEL_ONE);
+    await service.playAudioInDiscord('!noises/rain.wav', CHANNEL_ONE);
+    assert.equal(resources.length, 2);
+    assert.equal(players[0].playCalls.length, 2);
+    assert.equal(resources[1].source.soundCount, 3);
+
+    service.stopAudioInDiscord(CHANNEL_ONE);
+    assert.equal(transcoders.every(item => item.kill.calls.length === 1), true);
+  });
+
+  test('noises play on their own when there is no music and mix together', async () => {
+    const { service, players, connections, resources } = createHarness();
+    await service.playAudioInDiscord('!noises/thunder.wav', CHANNEL_ONE);
+    await service.playAudioInDiscord('!noises/rain.wav', CHANNEL_ONE);
+    assert.equal(players.length, 1);
+    assert.equal(resources[0].source.soundCount, 2);
+    assert.equal(service.isPlaying(CHANNEL_ONE), false);
+    assert.equal((await service.nowPlaying(CHANNEL_ONE)).song, null);
+    assert.deepEqual(service.getConnectedChannelIds(), [CHANNEL_ONE]);
+
+    players[0].finish();
+    assert.equal(resources[0].source.destroyed, true);
+    assert.equal(connections[0].destroyed, false);
+
+    await service.playAudioInDiscord('!noises/thunder.wav', CHANNEL_ONE);
+    await service.playAudioInDiscord('song.mp3', CHANNEL_ONE);
+    assert.equal(resources[1].source.destroyed, true);
+    assert.equal(connections[0].subscriptions.at(-1), players.at(-1));
+    service.shutdown();
+  });
+
+  test('a noise over paused music leaves it paused', async () => {
+    const { service, players, connections } = createHarness();
+    await service.playAudioInDiscord('song.mp3', CHANNEL_ONE);
+    service.togglePause(CHANNEL_ONE);
+    await service.playAudioInDiscord('!noises/thunder.wav', CHANNEL_ONE);
+    assert.equal(players[0].state.status, AudioPlayerStatus.Paused);
+    assert.equal(connections[0].subscriptions.at(-1), players[1]);
+    players[1].finish();
+    assert.equal(connections[0].subscriptions.at(-1), players[0]);
+    assert.deepEqual(service.getPauseStatus(CHANNEL_ONE), { paused: true });
+
+    await service.playAudioInDiscord('!noises/thunder.wav', CHANNEL_ONE);
+    assert.deepEqual(service.togglePause(CHANNEL_ONE), { paused: false });
+    assert.equal(connections[0].subscriptions.at(-1), players[0]);
+    assert.equal(players[0].state.status, AudioPlayerStatus.Playing);
+    service.shutdown();
   });
 
   test('player errors release streams, transcoders and voice connections', async () => {

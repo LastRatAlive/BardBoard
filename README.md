@@ -387,6 +387,12 @@ Set `FADE_SECONDS` to fade the current track out and the next one in, both when 
 pick a new track and when the playlist advances. Fades are off by default. Stop, sound
 effects, and a track started from silence always take effect immediately.
 
+### Noises
+
+Tracks in the noises folder (`!noises`) play over the music instead of replacing it. Up to eight can
+play at once, and the music dips while they do. Without music, or while it is paused, noises play on
+their own.
+
 ### Playlist
 
 - Queue tracks from the soundboard.
@@ -435,6 +441,14 @@ The setup page requires:
 | `NOISES_FOLDER` | No | `!noises` | Category folder used for overlay noises. | Restart |
 | `NOISES_VOLUME` | No | `2` | Overlay noise gain (`1` = original level, `2` = double amplitude; range `0`-`10`). | Restart |
 | `FADE_SECONDS` | No | `0` | Fade out and in between music tracks, in seconds (`0` = off; range `0`-`10`). | Restart |
+| `EVENTS_SOURCE` | No | empty | Where to listen for [sound events](#sound-events): `http`, `firestore`, or empty for off. | Restart |
+| `EVENTS_MAP` | No | empty | Which noise each event plays, as `event=noise` pairs. | Restart |
+| `EVENTS_CHANNEL_ID` | No | empty | Voice channel to join for an event when the bot is not in one. | Restart |
+| `EVENTS_URL` | No | empty | `http` source: address that lists new events. | Restart |
+| `EVENTS_TOKEN` | No | empty | `http` source: token sent with each request. | Restart |
+| `EVENTS_POLL_MS` | No | `1000` | `http` source: wait between requests in ms (minimum `250`). | Restart |
+| `EVENTS_FIRESTORE_PROJECT` | No | empty | `firestore` source: Firebase project ID. | Restart |
+| `EVENTS_FIRESTORE_COLLECTION` | No | empty | `firestore` source: path of the events collection. | Restart |
 | `RATE_LIMIT_AUDIO` | No | `120` | Requests/minute for audio actions. | Restart |
 | `RATE_LIMIT_FILES` | No | `60` | Requests/minute for file actions. | Restart |
 | `RATE_LIMIT_AUDIO_STATUS` | No | `600` | Requests/minute for status polling. | Restart |
@@ -450,6 +464,43 @@ The setup page requires:
 | `BACKEND_URL` | No | `http://localhost:3001` | Next.js API proxy target; Compose sets it automatically. | Restart locally; Docker-managed |
 | `UPLOAD_MAX_MB` | No | `50` | Max upload size per file in MB. | Rebuild containers |
 | `BARDBOARD_ENV_PATH` | No | varies | Path to the config file. Docker sets this automatically. | Restart |
+
+### Sound events
+
+Another app can trigger noises: a character sheet, a virtual tabletop, or a button on your desk.
+BardBoard reaches out to the app, so BardBoard does not have to be open to the internet.
+
+An event only names a sound. BardBoard plays the noise with that name from the noises folder, or the
+one you choose in `EVENTS_MAP`:
+
+```env
+EVENTS_MAP=laser=e11-blaster, storm=thunder|rain
+```
+
+Separate several noises with `|` to pick one at random. Events play in the voice channel the bot is
+in, or in `EVENTS_CHANNEL_ID` if it is not in one. Events from before BardBoard started, or more than
+30 seconds old, are ignored.
+
+**From a web address** (`EVENTS_SOURCE=http`): BardBoard requests `EVENTS_URL` every `EVENTS_POLL_MS`.
+Answer with the latest events as JSON:
+
+```json
+{ "events": [{ "id": "42", "sound": "laser", "at": 1767225600000 }], "cursor": "42" }
+```
+
+- `id` must be different for every event, so listing an event again does not replay it.
+- `at` is optional: when it happened, in milliseconds since 1970.
+- `cursor` is optional: BardBoard sends it back as `?since=42`, so you can answer with only newer events.
+- `EVENTS_TOKEN` is sent as `Authorization: Bearer <token>`.
+- You may hold a request open for up to 30 seconds until something happens.
+
+**From Google Firestore** (`EVENTS_SOURCE=firestore`): events arrive as they happen, without polling.
+Set `EVENTS_FIRESTORE_PROJECT` and `EVENTS_FIRESTORE_COLLECTION`, then add documents with `sound` (text)
+and `at` (a server timestamp). BardBoard connects without an account, so your rules must allow anyone
+to read that collection. Put a long random ID in its path, such as `soundFeeds/<random id>/events`, and
+store nothing private in it.
+
+To add another kind of source, see `server/services/eventSources/`. A source needs only `start` and `stop`.
 
 ## Troubleshooting
 
