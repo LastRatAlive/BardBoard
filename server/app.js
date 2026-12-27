@@ -24,6 +24,7 @@ const session = require('express-session');
 const FileStore = require('session-file-store')(session);
 const fs = require('fs');
 const { createDiscordAudioService } = require('./services/discordAudio');
+const { createSoundEvents } = require('./services/soundEvents');
 const createAudioRoutes = require('./routes/audio');
 const createPlaylistRoutes = require('./routes/playlist');
 const createFileRoutes = require('./routes/files');
@@ -40,6 +41,7 @@ Object.assign(process.env, deploymentEnv);
 const app = express();
 const discordClient = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
 const audioService = createDiscordAudioService(discordClient);
+const soundEvents = createSoundEvents(audioService);
 
 function safeEqual(a, b) {
   const aBuf = Buffer.from(a || '');
@@ -490,6 +492,7 @@ function start() {
   if (httpServer) return httpServer;
   stopPromise = null;
   ensureDiscordLogin();
+  soundEvents.start();
   httpServer = app.listen(port, '0.0.0.0', () => console.log('Bot/API server running on port', port));
   return httpServer;
 }
@@ -506,6 +509,7 @@ function stop() {
         serverToClose.closeIdleConnections();
       }
     }),
+    Promise.resolve().then(() => soundEvents.stop()),
     Promise.resolve().then(() => audioService.shutdown()),
     Promise.resolve().then(() => discordClient.destroy())
   ]).then(() => {

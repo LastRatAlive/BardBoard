@@ -51,6 +51,10 @@
     "react-dom": "^19.2.8",
     "session-file-store": "^1.5.0"
   },
+  "optionalDependencies": {
+    "@firebase/app": "^0.16.8",
+    "@firebase/firestore": "^4.21.0"
+  },
   "overrides": {
     "postcss": "^8.5.28"
   },
