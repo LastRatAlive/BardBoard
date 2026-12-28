@@ -468,7 +468,23 @@ The setup page requires:
 ### Sound events
 
 Another app can trigger noises: a character sheet, a virtual tabletop, or a button on your desk.
-BardBoard reaches out to the app, so BardBoard does not have to be open to the internet.
+
+**Why this exists.** It was built for a Star Wars campaign played over Discord. The players use a web
+app for their character sheets and their ship: they roll attacks, fire the ship's guns and jump to
+hyperspace from it. BardBoard is already in the voice channel playing the music, so it makes the
+sounds too. A player clicks to fire a blaster, and everyone hears the shot. The captain flips the red
+alert switch, and the alarm goes off.
+
+Without this, the GM has to watch for every roll and find the right noise by hand, while also running
+the game. With it, the sound comes from the player's own action, at the moment it happens.
+
+**Why BardBoard asks, instead of being told.** The other app could call BardBoard's API, but then
+BardBoard would have to be reachable from the internet, and the app would need a BardBoard login.
+Here BardBoard connects outwards and listens, so it can stay on a home network with nothing opened up.
+The app never controls BardBoard: it can only name a sound, and you decide which noise that plays, if
+any.
+
+This is off unless you set `EVENTS_SOURCE`. It is not tied to one app or game.
 
 An event only names a sound. BardBoard plays the noise with that name from the noises folder, or the
 one you choose in `EVENTS_MAP`:
