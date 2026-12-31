@@ -9,10 +9,12 @@ const CHANNEL = '123456789012345678';
 
 function createHarness({ env = {}, connected = [CHANNEL], files, now } = {}) {
   const played = [];
+  const stopped = [];
   const audioService = {
     getNoiseFolderName: () => '!noises',
     getConnectedChannelIds: () => connected,
-    playAudioInDiscord: async (file, channel) => { played.push([file, channel]); return true; }
+    playAudioInDiscord: async (file, channel) => { played.push([file, channel]); return true; },
+    stopNoise: file => { stopped.push(file); return played.some(([name]) => name === file); }
   };
   const source = { stopped: false, start(onEvents, onError) { Object.assign(this, { onEvents, onError }); }, stop() { this.stopped = true; } };
   const events = createSoundEvents(audioService, {
@@ -21,7 +23,7 @@ function createHarness({ env = {}, connected = [CHANNEL], files, now } = {}) {
     listNoises: async () => files || ['Thunder.mp3', 'e11-blaster.m4a', 'rain.wav', 'notes.txt'],
     now
   });
-  return { events, played, source };
+  return { events, played, stopped, source };
 }
 
 describe('Sound events', () => {
@@ -44,6 +46,16 @@ describe('Sound events', () => {
     assert.equal(await events.play({ id: 1, sound: 'laser' }), true);
     assert.equal(await events.play({ id: 2, sound: 'THUNDER' }), true);
     assert.deepEqual(played, [['!noises/e11-blaster.m4a', CHANNEL], ['!noises/Thunder.mp3', CHANNEL]]);
+  });
+
+  test('a stop event cuts off the noise its sound plays', async () => {
+    const { events, played, stopped } = createHarness({ env: { EVENTS_MAP: 'fuse=rain|thunder' }, files: ['rain.wav', 'thunder.mp3', 'stop-sign.mp3'] });
+    const [started, ended] = await Promise.all([events.play({ id: 1, sound: 'fuse' }), events.play({ id: 2, sound: 'stop-fuse' })]);
+    assert.deepEqual([started, ended, played.length], [true, true, 1]);
+    assert.deepEqual(stopped, ['!noises/rain.wav', '!noises/thunder.mp3']);
+    assert.equal(await events.play({ id: 3, sound: 'stop-missing' }), false);
+    assert.equal(await events.play({ id: 4, sound: 'stop-sign' }), true);
+    assert.deepEqual(played.at(-1), ['!noises/stop-sign.mp3', CHANNEL]);
   });
 
   test('an event cannot reach anything but the noises', async () => {

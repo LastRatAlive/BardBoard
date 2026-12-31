@@ -379,7 +379,7 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
   function addNoise(mixer, noisePath) {
     const ffmpeg = spawnPcm(noisePath);
     // Halved because the music is halved under a sound, which leaves room for both.
-    return mixer.addSound(ffmpeg.stdout, { gain: getNoiseVolume() / 2, stop: () => ffmpeg.kill() });
+    return mixer.addSound(ffmpeg.stdout, { name: noisePath, gain: getNoiseVolume() / 2, stop: () => ffmpeg.kill() });
   }
 
   function createMixerResource(mixer, title) {
@@ -450,6 +450,14 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
     player.play(resource);
     await playbackStarted;
     return true;
+  }
+
+  // Cuts off a noise wherever it is playing. The music and other noises carry on.
+  function stopNoise(fileName) {
+    const noisePath = isNoiseTrack(fileName) && resolveAudioPathImpl(fileName);
+    if (!noisePath) return false;
+    const mixers = [...activeMixers.values(), ...[...soloSounds.values()].map(solo => solo.mixer)];
+    return mixers.map(mixer => mixer.stopSounds(noisePath)).some(Boolean);
   }
 
   // Hands the voice connection back to the music, which may be paused.
@@ -849,6 +857,7 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
 
   return {
     playAudioInDiscord,
+    stopNoise,
     playNextFromQueue,
     getQueue,
     addToQueue,

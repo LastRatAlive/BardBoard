@@ -27,6 +27,7 @@ const STALE_MS = 30 * 1000;
 const RATE_WINDOW_MS = 10 * 1000;
 const RATE_MAX = 30;
 const REMEMBERED_IDS = 500;
+const STOP_PREFIX = 'stop-';
 
 // "laser=e11-blaster|other-blaster, jump=hyperspace" -> Map { laser => [...], jump => [...] }
 function parseEventMap(raw) {
@@ -47,6 +48,8 @@ function parseEventMap(raw) {
 // { id, sound, at }, where `at` is optional milliseconds since 1970, and is responsible for
 // leaving out whatever happened before it started.
 //
+// An event named stop-<sound> cuts that sound off, unless there is a noise with the whole name.
+//
 // Events only ever name a sound. They are looked up in the noises folder, so an outside app
 // can't play music, reach other files or choose a voice channel.
 function createSoundEvents(audioService, options = {}) {
@@ -57,6 +60,7 @@ function createSoundEvents(audioService, options = {}) {
   const seen = new Set();
   const recent = [];
   const warned = new Set();
+  const starting = new Map();
   let source = null;
 
   function warnOnce(message) {
@@ -65,17 +69,14 @@ function createSoundEvents(audioService, options = {}) {
     console.warn(message);
   }
 
-  async function findNoise(sound) {
-    const name = String(sound || '').trim().toLowerCase();
-    if (!name) return null;
+  async function findNoises(name) {
+    if (!name) return [];
     const wanted = parseEventMap(env.EVENTS_MAP).get(name) || [name];
     const files = (await listNoises().catch(() => [])).filter(hasAllowedExt);
-    const matches = files.filter(file => {
+    return files.filter(file => {
       const lower = file.toLowerCase();
       return wanted.includes(lower) || wanted.includes(path.parse(lower).name);
-    });
-    if (!matches.length) return null;
-    return `${audioService.getNoiseFolderName()}/${matches[Math.floor(Math.random() * matches.length)]}`;
+    }).map(file => `${audioService.getNoiseFolderName()}/${file}`);
   }
 
   function findChannel() {
@@ -101,21 +102,40 @@ function createSoundEvents(audioService, options = {}) {
 
   async function play(event) {
     if (!event || !isFresh(event)) return false;
+    const name = String(event.sound || '').trim().toLowerCase();
+    if (name.startsWith(STOP_PREFIX) && !(await findNoises(name)).length) return stopSound(name.slice(STOP_PREFIX.length));
+    const playing = playSound(name);
+    starting.set(name, playing);
+    try {
+      return await playing;
+    } finally {
+      if (starting.get(name) === playing) starting.delete(name);
+    }
+  }
+
+  async function stopSound(name) {
+    // The start and the stop can arrive together.
+    await starting.get(name)?.catch(() => {});
+    const files = await findNoises(name);
+    return files.map(file => audioService.stopNoise(file)).some(Boolean);
+  }
+
+  async function playSound(name) {
     const channelId = findChannel();
     if (!channelId) {
       warnOnce('Sound event ignored: BardBoard is not in a voice channel and EVENTS_CHANNEL_ID is not set.');
       return false;
     }
-    const file = await findNoise(event.sound);
-    if (!file) {
-      warnOnce(`Sound event ignored: no noise is set up for ${JSON.stringify(String(event.sound).slice(0, 60))}.`);
+    const matches = await findNoises(name);
+    if (!matches.length) {
+      warnOnce(`Sound event ignored: no noise is set up for ${JSON.stringify(name.slice(0, 60))}.`);
       return false;
     }
     if (!isWithinRate()) {
       warnOnce(`Sound events are arriving too fast; playing at most ${RATE_MAX} every ${RATE_WINDOW_MS / 1000} seconds.`);
       return false;
     }
-    return audioService.playAudioInDiscord(file, channelId);
+    return audioService.playAudioInDiscord(matches[Math.floor(Math.random() * matches.length)], channelId);
   }
 
   function start() {
