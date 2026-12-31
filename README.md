@@ -439,6 +439,7 @@ The setup page requires:
 | `SESSION_DIR` | No | `./sessions` | Application session path. Keep `./sessions` in Docker. | Restart |
 | `SESSION_HOST_DIR` | No | `./sessions` | Docker host directory mounted for session persistence. | Recreate containers |
 | `NOISES_FOLDER` | No | `!noises` | Category folder used for overlay noises. | Restart |
+| `START_VOLUME` | No | `50` | Volume after BardBoard starts, as a percentage (range `0`-`100`). Applies until someone changes it. | Restart |
 | `NOISES_VOLUME` | No | `2` | Overlay noise gain (`1` = original level, `2` = double amplitude; range `0`-`10`). | Restart |
 | `FADE_SECONDS` | No | `0` | Fade out and in between music tracks, in seconds (`0` = off; range `0`-`10`). | Restart |
 | `EVENTS_SOURCE` | No | empty | Where to listen for [sound events](#sound-events): `http`, `firestore`, or empty for off. | Restart |

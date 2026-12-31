@@ -425,6 +425,34 @@ describe('Discord audio service', () => {
   });
 });
 
+describe('Starting volume', () => {
+  const previous = process.env.START_VOLUME;
+  afterEach(() => {
+    if (previous === undefined) delete process.env.START_VOLUME;
+    else process.env.START_VOLUME = previous;
+  });
+
+  test('START_VOLUME applies until the volume is changed', async () => {
+    process.env.START_VOLUME = '15';
+    const { service, resources } = createHarness();
+    assert.deepEqual(service.getVolume(UNKNOWN_CHANNEL), { volume: 0.15 });
+    await service.playAudioInDiscord('first.mp3', CHANNEL_ONE);
+    assert.deepEqual(resources[0].volume.setVolume.calls, [[0.15]]);
+    service.setCurrentVolume(CHANNEL_ONE, 0.4);
+    assert.deepEqual(service.getVolume(CHANNEL_ONE), { volume: 0.4 });
+    service.shutdown();
+  });
+
+  test('a blank or invalid START_VOLUME means 50%, and others are kept in range', () => {
+    const { service } = createHarness();
+    for (const [value, volume] of [['', 0.5], ['  ', 0.5], ['loud', 0.5], ['0', 0], ['150', 1], ['-5', 0]]) {
+      process.env.START_VOLUME = value;
+      assert.deepEqual(service.getVolume(CHANNEL_ONE), { volume });
+    }
+    service.shutdown();
+  });
+});
+
 describe('Fades between tracks', () => {
   const previousFade = process.env.FADE_SECONDS;
 
