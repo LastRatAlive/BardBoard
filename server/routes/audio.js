@@ -92,7 +92,7 @@ function createAudioRoutes(audioService) {
     res.json({ repeatEnabled: newState });
   });
 
-  router.post('/set-volume', actionLimiter, (req, res) => {
+  const setVolumeWith = method => (req, res) => {
     const { channelId, volume } = req.body;
     if (!isValidChannelId(channelId)) return res.status(400).json({ error: 'Invalid channelId' });
     if (volume === null || volume === undefined || (typeof volume === 'string' && !volume.trim())) {
@@ -102,9 +102,12 @@ function createAudioRoutes(audioService) {
     if (!Number.isFinite(volumeValue) || volumeValue < 0 || volumeValue > 1) {
       return res.status(400).json({ error: 'Invalid volume' });
     }
-    audioService.setCurrentVolume(channelId, volumeValue);
+    audioService[method](channelId, volumeValue);
     res.sendStatus(200);
-  });
+  };
+
+  router.post('/set-volume', actionLimiter, setVolumeWith('setCurrentVolume'));
+  router.post('/set-noises-volume', actionLimiter, setVolumeWith('setNoisesVolume'));
 
   router.get('/get-volume', statusLimiter, (req, res) => {
     const { channelId } = req.query;

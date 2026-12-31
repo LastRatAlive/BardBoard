@@ -34,6 +34,9 @@ class SoundMixer extends Readable {
     this.music = music;
     this.musicEnded = false;
     this.musicGain = 1;
+    // Set from outside at any time, so the music and the sounds can be turned up separately.
+    this.musicVolume = 1;
+    this.soundVolume = 1;
     this.limiterGain = 1;
     this.sounds = [];
     this.wanted = false;
@@ -136,7 +139,7 @@ class SoundMixer extends Readable {
   }
 
   mix(base, layers) {
-    if (base && !layers.length && this.musicGain === 1 && this.limiterGain === 1) return base;
+    if (base && !layers.length && this.musicGain === 1 && this.musicVolume === 1 && this.limiterGain === 1) return base;
 
     const samples = base ? Math.floor(base.length / 2) : FRAME_SAMPLES;
     const mixed = new Float32Array(samples);
@@ -146,14 +149,14 @@ class SoundMixer extends Readable {
       const from = this.musicGain;
       const to = Math.abs(target - from) <= DUCK_STEP ? target : from + Math.sign(target - from) * DUCK_STEP;
       for (let i = 0; i < samples; i += 1) {
-        mixed[i] = base.readInt16LE(i * 2) * (from + ((to - from) * (i / samples)));
+        mixed[i] = base.readInt16LE(i * 2) * (from + ((to - from) * (i / samples))) * this.musicVolume;
       }
       this.musicGain = to;
     }
     for (const { chunk, gain, ending } of layers) {
       const count = Math.min(samples, Math.floor(chunk.length / 2));
       for (let i = 0; i < count; i += 1) {
-        mixed[i] += chunk.readInt16LE(i * 2) * gain * (ending ? 1 - (i / count) : 1);
+        mixed[i] += chunk.readInt16LE(i * 2) * gain * this.soundVolume * (ending ? 1 - (i / count) : 1);
       }
     }
 

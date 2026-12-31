@@ -285,13 +285,22 @@ a:hover { color: var(--gold-light); text-decoration: underline; }
     box-shadow: 0 0 10px rgba(212,168,67,0.16);
     outline: none;
 }
+.volume-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+}
+.volume-name {
+    font-size: 14px;
+    color: var(--text-muted);
+}
 .volume-field {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     color: var(--text-muted);
 }
-#volumeInput {
+.volume-input {
     width: 68px;
     height: 34px;
     padding: 0 6px 0 10px;
@@ -305,10 +314,10 @@ a:hover { color: var(--gold-light); text-decoration: underline; }
     outline: none;
     transition: box-shadow var(--transition), border-color var(--transition);
 }
-#volumeInput:hover {
+.volume-input:hover {
     border-color: rgba(212,168,67,0.6);
 }
-#volumeInput:focus-visible {
+.volume-input:focus-visible {
     border-color: rgba(212,168,67,0.7);
     box-shadow: 0 0 0 2px rgba(212,168,67,0.24);
 }

@@ -45,6 +45,17 @@ describe('Sound mixer', () => {
     assert.equal(mixer.soundCount, 0);
   });
 
+  test('music and sounds have separate volumes that can change while playing', async () => {
+    const mixer = new SoundMixer(streamOf(1000, 30));
+    mixer.musicVolume = 0.2;
+    mixer.soundVolume = 2;
+    mixer.addSound(streamOf(200, 15));
+    await nextTurn();
+    const frames = await collect(mixer);
+    assert.equal(frames[8], 100 + 400);
+    assert.equal(frames.at(-1), 200);
+  });
+
   test('sounds without music end the mix after the last one', async () => {
     const mixer = new SoundMixer();
     mixer.addSound(streamOf(200, 2));

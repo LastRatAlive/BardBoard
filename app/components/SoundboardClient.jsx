@@ -47,6 +47,7 @@ export default function SoundboardClient() {
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState({});
   const [volume, setVolume] = useState(50);
+  const [noisesVolume, setNoisesVolume] = useState(50);
   const [repeatEnabled, setRepeatEnabled] = useState(false);
   const [paused, setPaused] = useState(false);
   const [np, setNp] = useState({ song: null, elapsed: 0, duration: 0, paused: false, playing: false });
@@ -84,8 +85,6 @@ export default function SoundboardClient() {
   const seekRef = useRef(null);
   const uploadCategoryPickerRef = useRef(null);
   const draggedTrackRef = useRef('');
-  const lastSentVolumeRef = useRef(50);
-  const lastNonZeroVolumeRef = useRef(50);
   const channelId = selectedChannelId || '';
   const uploadMaxMb = Number(env?.uploadMaxMb) > 0 ? Number(env.uploadMaxMb) : 50;
 
@@ -224,10 +223,9 @@ export default function SoundboardClient() {
           fetchApi('/api/pause-status?channelId=' + encodeURIComponent(channelId))
         ]);
         setRepeatEnabled(Boolean((await parseJsonResponse(repeatRes)).repeatEnabled));
-        const volumePct = Math.round(((await parseJsonResponse(volumeRes)).volume ?? 0.5) * 100);
-        setVolume(volumePct);
-        lastSentVolumeRef.current = volumePct;
-        if (volumePct > 0) lastNonZeroVolumeRef.current = volumePct;
+        const volumes = await parseJsonResponse(volumeRes);
+        setVolume(Math.round((volumes.volume ?? 0.5) * 100));
+        setNoisesVolume(Math.round((volumes.noisesVolume ?? 0.5) * 100));
         setPaused(Boolean((await parseJsonResponse(pauseRes)).paused));
         await updateNowPlaying();
       } finally {
@@ -346,11 +344,14 @@ export default function SoundboardClient() {
     }
   };
   const changeVolume = async v => {
+    if (v === volume || !requireChannel()) return;
     setVolume(v);
-    if (v > 0) lastNonZeroVolumeRef.current = v;
-    if (!channelId || v === lastSentVolumeRef.current) return;
-    lastSentVolumeRef.current = v;
     await post('/api/set-volume', { channelId, volume: v / 100 });
+  };
+  const changeNoisesVolume = async v => {
+    if (v === noisesVolume || !requireChannel()) return;
+    setNoisesVolume(v);
+    await post('/api/set-noises-volume', { channelId, volume: v / 100 });
   };
   const togglePause = async () => {
     if (!requireChannel()) return;
@@ -360,20 +361,6 @@ export default function SoundboardClient() {
   };
   const toggleRepeat = async () => { if (!requireChannel()) return; setRepeatEnabled(v => !v); await post('/api/toggle-repeat', { channelId }); };
   const stopAudio = async () => { if (!requireChannel()) return; await post('/api/stop-audio', { channelId }); await updateNowPlaying(); };
-  const toggleMute = async () => {
-    if (!requireChannel()) return;
-    if (volume === 0) {
-      const restored = Math.max(1, Math.min(100, lastNonZeroVolumeRef.current || 50));
-      setVolume(restored);
-      lastSentVolumeRef.current = restored;
-      await post('/api/set-volume', { channelId, volume: restored / 100 });
-      return;
-    }
-    if (volume > 0) lastNonZeroVolumeRef.current = volume;
-    setVolume(0);
-    lastSentVolumeRef.current = 0;
-    await post('/api/set-volume', { channelId, volume: 0 });
-  };
   const playlistCmd = async path => {
     if (!requireChannel()) return;
     try {
@@ -775,7 +762,8 @@ export default function SoundboardClient() {
         channels={channels}
         onChannelChange={handleChannelChange}
         onVolumeSet={changeVolume}
-        onToggleMute={toggleMute}
+        noisesVolume={noisesVolume}
+        onNoisesVolumeSet={changeNoisesVolume}
         onTogglePause={togglePause}
         onToggleRepeat={toggleRepeat}
         onStop={stopAudio}
