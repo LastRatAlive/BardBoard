@@ -37,6 +37,7 @@ class SoundMixer extends Readable {
     this.limiterGain = 1;
     this.sounds = [];
     this.wanted = false;
+    this.finished = false;
     if (music) {
       this.watch(music, () => { this.musicEnded = true; });
     }
@@ -47,17 +48,25 @@ class SoundMixer extends Readable {
   }
 
   // `stop` is called once, when the sound ends, is pushed out, or the mixer is destroyed.
-  addSound(stream, { gain = 1, stop = () => {} } = {}) {
-    if (this.destroyed || this.readableEnded) {
+  addSound(stream, { gain = 1, name = null, stop = () => {} } = {}) {
+    if (this.destroyed || this.finished) {
       stop();
       stream.destroy();
       return false;
     }
     if (this.sounds.length >= MAX_SOUNDS) this.removeSound(this.sounds[0]);
-    const sound = { stream, gain, stop };
+    const sound = { stream, gain, name, stop, ending: false };
     this.sounds.push(sound);
     this.watch(stream, () => this.removeSound(sound));
     return true;
+  }
+
+  // Cuts off every sound with this name. Each fades out over one frame, so it doesn't click.
+  stopSounds(name) {
+    const matching = this.sounds.filter(sound => sound.name === name && !sound.ending);
+    for (const sound of matching) sound.ending = true;
+    if (matching.length) this.pump();
+    return matching.length;
   }
 
   removeSound(sound) {
@@ -106,7 +115,12 @@ class SoundMixer extends Readable {
     const layers = [];
     for (const sound of [...this.sounds]) {
       const chunk = sound.stream.read(FRAME_BYTES);
-      if (chunk) layers.push({ chunk, gain: sound.gain });
+      if (chunk) layers.push({ chunk, gain: sound.gain, ending: sound.ending });
+      if (sound.ending) this.removeSound(sound);
+    }
+    if (!base && !layers.length && !this.sounds.length) {
+      this.finish();
+      return;
     }
     // Sounds still starting up must not hold back the music, but alone there is nothing to play yet.
     if (!base && layers.length === 0) return;
@@ -116,6 +130,7 @@ class SoundMixer extends Readable {
   }
 
   finish() {
+    this.finished = true;
     this.wanted = false;
     this.push(null);
   }
@@ -135,9 +150,11 @@ class SoundMixer extends Readable {
       }
       this.musicGain = to;
     }
-    for (const { chunk, gain } of layers) {
+    for (const { chunk, gain, ending } of layers) {
       const count = Math.min(samples, Math.floor(chunk.length / 2));
-      for (let i = 0; i < count; i += 1) mixed[i] += chunk.readInt16LE(i * 2) * gain;
+      for (let i = 0; i < count; i += 1) {
+        mixed[i] += chunk.readInt16LE(i * 2) * gain * (ending ? 1 - (i / count) : 1);
+      }
     }
 
     // Turn the whole mix down when sounds pile up, then let it recover gradually.

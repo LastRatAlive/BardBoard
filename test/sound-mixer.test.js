@@ -81,6 +81,40 @@ describe('Sound mixer', () => {
       .then(() => assert.equal(streams.every(stream => stream.destroyed), true));
   });
 
+  test('a named sound can be cut off while the rest carries on', async () => {
+    const mixer = new SoundMixer(streamOf(1000, 30));
+    const stop = createSpy();
+    const fuse = new PassThrough();
+    const other = new PassThrough();
+    fuse.write(pcm(200, 25));
+    other.end(pcm(30, 25));
+    mixer.addSound(fuse, { name: 'fuse', stop });
+    mixer.addSound(other, { name: 'other' });
+    await nextTurn();
+    for (let i = 0; i < 10; i += 1) mixer.read(FRAME_BYTES);
+    assert.equal(mixer.stopSounds('fuse'), 1);
+    assert.equal(mixer.stopSounds('fuse'), 0);
+    const frames = await collect(mixer);
+    assert.equal(frames.at(-10), 500 + 30);
+    assert.equal(stop.calls.length, 1);
+    assert.equal(fuse.destroyed, true);
+  });
+
+  test('cutting off the only sound ends the mix, which then takes no more', async () => {
+    for (const audio of [pcm(200, 50), null]) {
+      const mixer = new SoundMixer();
+      const fuse = new PassThrough();
+      if (audio) fuse.write(audio);
+      mixer.addSound(fuse, { name: 'fuse' });
+      const frames = collect(mixer);
+      await nextTurn();
+      mixer.stopSounds('fuse');
+      assert.equal(mixer.soundCount === 0 || (await frames).length < 50, true);
+      await frames;
+      assert.equal(mixer.addSound(new PassThrough()), false);
+    }
+  });
+
   test('a failing sound is dropped and the music continues', async () => {
     const mixer = new SoundMixer(streamOf(1000, 3));
     const broken = new PassThrough();

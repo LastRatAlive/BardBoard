@@ -497,6 +497,10 @@ Separate several noises with `|` to pick one at random. Events play in the voice
 in, or in `EVENTS_CHANNEL_ID` if it is not in one. Events from before BardBoard started, or more than
 30 seconds old, are ignored.
 
+To cut a sound off early, send `stop-` and its event name, such as `stop-laser`. The music and other
+noises carry on. This suits a sound that lasts only while something is happening, like a fuse burning
+until the grenade is thrown.
+
 **From a web address** (`EVENTS_SOURCE=http`): BardBoard requests `EVENTS_URL` every `EVENTS_POLL_MS`.
 Answer with the latest events as JSON:
 

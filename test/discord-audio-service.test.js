@@ -291,6 +291,28 @@ describe('Discord audio service', () => {
     service.shutdown();
   });
 
+  test('a noise can be cut off over music or on its own, but music cannot', async () => {
+    const { service, players, resources, transcoders } = createHarness();
+    await service.playAudioInDiscord('!noises/thunder.wav', CHANNEL_ONE);
+    assert.equal(service.stopNoise('!noises/rain.wav'), false);
+    assert.equal(service.stopNoise('!noises/thunder.wav'), true);
+    assert.equal(resources[0].source.sounds.every(sound => sound.ending), true);
+
+    // The next sound gets a mixer of its own if the last one has already ended.
+    resources[0].source.finish();
+    await service.playAudioInDiscord('!noises/rain.wav', CHANNEL_ONE);
+    assert.equal(players.length, 2);
+    assert.equal(resources[1].source.soundCount, 1);
+
+    await service.playAudioInDiscord('Music/theme.mp3', CHANNEL_ONE);
+    await service.playAudioInDiscord('!noises/thunder.wav', CHANNEL_ONE);
+    assert.equal(service.stopNoise('!noises/thunder.wav'), true);
+    assert.equal(service.stopNoise('Music/theme.mp3'), false);
+    assert.equal(service.isPlaying(CHANNEL_ONE), true);
+    assert.equal(transcoders.length > 0, true);
+    service.shutdown();
+  });
+
   test('a noise over paused music leaves it paused', async () => {
     const { service, players, connections } = createHarness();
     await service.playAudioInDiscord('song.mp3', CHANNEL_ONE);
