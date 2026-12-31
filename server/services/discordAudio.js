@@ -74,13 +74,20 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
     return Math.min(MAX_FADE_SECONDS, Math.max(0, configured));
   }
 
+  // What a server plays at until someone changes its volume.
+  function getStartVolume() {
+    const configured = Number(process.env.START_VOLUME?.trim() || '50');
+    if (!Number.isFinite(configured)) return 0.5;
+    return Math.min(100, Math.max(0, configured)) / 100;
+  }
+
   function getFadeLevel(guildId) {
     return fadeLevels.get(guildId) ?? 1;
   }
 
   // The fade level moves linearly from 0 to 1; squaring it sounds more even to the ear.
   function getEffectiveVolume(guildId) {
-    const volume = currentVolume.get(guildId) ?? 0.5;
+    const volume = currentVolume.get(guildId) ?? getStartVolume();
     return volume * (getFadeLevel(guildId) ** 2);
   }
 
@@ -428,7 +435,7 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
     });
     const mixer = new SoundMixer();
     const resource = createMixerResource(mixer, 'sounds');
-    resource.volume.setVolume(currentVolume.get(guildId) ?? 0.5);
+    resource.volume.setVolume(currentVolume.get(guildId) ?? getStartVolume());
     soloSounds.set(guildId, { player, mixer, resource });
     addNoise(mixer, noisePath);
 
@@ -755,9 +762,9 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
 
   function getVolume(channelId) {
     const channel = getChannel(channelId);
-    if (!channel) return { volume: 0.5 };
+    if (!channel) return { volume: getStartVolume() };
     const guildId = channel.guild.id;
-    return { volume: currentVolume.get(guildId) ?? 0.5 };
+    return { volume: currentVolume.get(guildId) ?? getStartVolume() };
   }
 
   async function seek(channelId, offsetSecs) {
