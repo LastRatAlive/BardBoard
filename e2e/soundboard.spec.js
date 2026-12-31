@@ -292,6 +292,41 @@ test('selecting a channel and a track sends playback requests', async ({ page })
   await expect(page.locator('#nowPlayingSong')).toHaveText('Combat/roar');
 });
 
+test('the volume is typed as a number and sent once', async ({ page }) => {
+  const state = await mockSoundboard(page);
+  await page.goto('/');
+  const box = page.getByLabel('Volume, percent');
+  const sent = () => state.requests.filter(item => item.path === '/api/set-volume').map(item => item.body.volume);
+  await expect(box).toHaveValue('50');
+  await page.getByRole('button', { name: 'Select voice channel' }).click();
+  const loaded = page.waitForResponse(res => res.url().includes('/api/get-volume') && res.url().includes(CHANNEL_TWO));
+  await page.getByRole('option', { name: 'Tavern' }).click();
+  await loaded;
+
+  await box.click();
+  await page.keyboard.type('15');
+  await page.keyboard.press('Enter');
+  await expect.poll(sent).toEqual([0.15]);
+
+  await box.fill('');
+  await box.blur();
+  await expect(box).toHaveValue('15');
+
+  await box.fill('250');
+  await box.blur();
+  await expect(box).toHaveValue('100');
+  await expect.poll(sent).toEqual([0.15, 1]);
+
+  await box.press('ArrowDown');
+  await expect.poll(sent).toEqual([0.15, 1, 0.99]);
+
+  await page.getByRole('button', { name: 'Mute volume' }).click();
+  await expect(box).toHaveValue('0');
+  await page.getByRole('button', { name: 'Restore volume' }).click();
+  await expect(box).toHaveValue('99');
+  expect(sent()).toEqual([0.15, 1, 0.99, 0, 0.99]);
+});
+
 test('queueing a track updates the visible playlist', async ({ page }) => {
   const state = await mockSoundboard(page);
   await page.goto('/');

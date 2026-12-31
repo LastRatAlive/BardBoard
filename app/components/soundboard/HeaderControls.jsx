@@ -18,6 +18,54 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatTime } from './utils';
 
+const VOLUME_SEND_DELAY_MS = 700;
+
+// Typing "80" passes through "8", so a new number is only sent on Enter, on leaving the box,
+// or after a short pause. The pause covers the arrow buttons, which do neither.
+function VolumeInput({ volume, onVolumeSet }) {
+  const [draft, setDraft] = useState(null);
+  const timerRef = useRef(null);
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  const send = text => {
+    clearTimeout(timerRef.current);
+    if (text === null || text.trim() === '' || !Number.isFinite(Number(text))) return;
+    void onVolumeSet(Math.round(Math.min(100, Math.max(0, Number(text)))));
+  };
+  const finish = () => {
+    send(draft);
+    setDraft(null);
+  };
+
+  return (
+    <label className="volume-field">
+      <input
+        id="volumeInput"
+        type="number"
+        inputMode="numeric"
+        min="0"
+        max="100"
+        step="1"
+        value={draft ?? volume}
+        onFocus={e => e.target.select()}
+        onChange={e => {
+          const text = e.target.value;
+          setDraft(text);
+          clearTimeout(timerRef.current);
+          timerRef.current = setTimeout(() => send(text), VOLUME_SEND_DELAY_MS);
+        }}
+        onKeyDown={e => {
+          if (e.key === 'Enter') finish();
+          if (e.key === 'Escape') { clearTimeout(timerRef.current); setDraft(null); }
+        }}
+        onBlur={finish}
+        aria-label="Volume, percent"
+      />
+      <span aria-hidden="true">%</span>
+    </label>
+  );
+}
+
 export default function HeaderControls({
   paused,
   repeatEnabled,
@@ -25,8 +73,7 @@ export default function HeaderControls({
   channelId,
   channels,
   onChannelChange,
-  onVolumeChange,
-  onVolumeCommit,
+  onVolumeSet,
   onToggleMute,
   onTogglePause,
   onToggleRepeat,
@@ -200,21 +247,7 @@ export default function HeaderControls({
                   : <><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></>}
               </svg>
             </button>
-            <input
-              id="volumeSlider"
-              type="range"
-              min="0"
-              max="100"
-              step="1"
-              value={volume}
-              style={{ '--vol-pct': `${volume}%` }}
-              onChange={e => onVolumeChange(Number(e.target.value))}
-              onMouseUp={() => void onVolumeCommit()}
-              onTouchEnd={() => void onVolumeCommit()}
-              onKeyUp={() => void onVolumeCommit()}
-              onBlur={() => void onVolumeCommit()}
-              aria-label="Volume"
-            />
+            <VolumeInput volume={volume} onVolumeSet={onVolumeSet} />
           </div>
           <button id="pauseToggle" className={`ctrl-btn ctrl-pause${paused ? ' paused' : ''}`} onClick={() => void onTogglePause()} aria-label="Pause/Resume">
             <svg id="pauseIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
