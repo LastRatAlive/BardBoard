@@ -345,17 +345,13 @@ export default function SoundboardClient() {
       setStatus({ open: true, title: 'Error', message: err?.message || 'Queue operation failed.' });
     }
   };
-  const setVolumeLocal = v => {
+  const changeVolume = async v => {
     setVolume(v);
     if (v > 0) lastNonZeroVolumeRef.current = v;
-  };
-  const commitVolume = useCallback(async () => {
-    if (!channelId) return;
-    const v = volume;
-    if (v === lastSentVolumeRef.current) return;
+    if (!channelId || v === lastSentVolumeRef.current) return;
     lastSentVolumeRef.current = v;
     await post('/api/set-volume', { channelId, volume: v / 100 });
-  }, [channelId, post, volume]);
+  };
   const togglePause = async () => {
     if (!requireChannel()) return;
     const res = await post('/api/toggle-pause', { channelId });
@@ -778,8 +774,7 @@ export default function SoundboardClient() {
         channelId={channelId}
         channels={channels}
         onChannelChange={handleChannelChange}
-        onVolumeChange={setVolumeLocal}
-        onVolumeCommit={commitVolume}
+        onVolumeSet={changeVolume}
         onToggleMute={toggleMute}
         onTogglePause={togglePause}
         onToggleRepeat={toggleRepeat}
