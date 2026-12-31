@@ -22,7 +22,7 @@ const VOLUME_SEND_DELAY_MS = 700;
 
 // Typing "80" passes through "8", so a new number is only sent on Enter, on leaving the box,
 // or after a short pause. The pause covers the arrow buttons, which do neither.
-function VolumeInput({ volume, onVolumeSet }) {
+function VolumeInput({ id, name, volume, onVolumeSet }) {
   const [draft, setDraft] = useState(null);
   const timerRef = useRef(null);
   useEffect(() => () => clearTimeout(timerRef.current), []);
@@ -40,7 +40,8 @@ function VolumeInput({ volume, onVolumeSet }) {
   return (
     <label className="volume-field">
       <input
-        id="volumeInput"
+        id={id}
+        className="volume-input"
         type="number"
         inputMode="numeric"
         min="0"
@@ -59,10 +60,34 @@ function VolumeInput({ volume, onVolumeSet }) {
           if (e.key === 'Escape') { clearTimeout(timerRef.current); setDraft(null); }
         }}
         onBlur={finish}
-        aria-label="Volume, percent"
+        aria-label={`${name} volume, percent`}
       />
       <span aria-hidden="true">%</span>
     </label>
+  );
+}
+
+function VolumeControl({ name, volume, onVolumeSet }) {
+  const beforeMuteRef = useRef(null);
+  const muted = volume === 0;
+  const toggleMute = () => {
+    if (!muted) beforeMuteRef.current = volume;
+    void onVolumeSet(muted ? beforeMuteRef.current || 50 : 0);
+  };
+
+  return (
+    <div className="volume-group">
+      <button className="vol-toggle" type="button" onClick={toggleMute} aria-label={`${muted ? 'Restore' : 'Mute'} ${name.toLowerCase()}`}>
+        <svg className="vol-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          {muted
+            ? <path d="M22 9l-8 8M14 9l8 8"></path>
+            : <><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></>}
+        </svg>
+      </button>
+      <span className="volume-name" aria-hidden="true">{name}</span>
+      <VolumeInput id={`volume${name}`} name={name} volume={volume} onVolumeSet={onVolumeSet} />
+    </div>
   );
 }
 
@@ -74,7 +99,8 @@ export default function HeaderControls({
   channels,
   onChannelChange,
   onVolumeSet,
-  onToggleMute,
+  noisesVolume,
+  onNoisesVolumeSet,
   onTogglePause,
   onToggleRepeat,
   onStop,
@@ -238,16 +264,9 @@ export default function HeaderControls({
           )}
         </div>
         <nav className="controls" aria-label="Playback controls">
-          <div className="volume-group">
-            <button className="vol-toggle" type="button" onClick={() => void onToggleMute()} aria-label={volume === 0 ? 'Restore volume' : 'Mute volume'}>
-              <svg className="vol-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                {volume === 0
-                  ? <path d="M22 9l-8 8M14 9l8 8"></path>
-                  : <><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></>}
-              </svg>
-            </button>
-            <VolumeInput volume={volume} onVolumeSet={onVolumeSet} />
+          <div className="volume-controls">
+            <VolumeControl name="Music" volume={volume} onVolumeSet={onVolumeSet} />
+            <VolumeControl name="Noises" volume={noisesVolume} onVolumeSet={onNoisesVolumeSet} />
           </div>
           <button id="pauseToggle" className={`ctrl-btn ctrl-pause${paused ? ' paused' : ''}`} onClick={() => void onTogglePause()} aria-label="Pause/Resume">
             <svg id="pauseIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

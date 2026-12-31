@@ -247,7 +247,7 @@ async function mockSoundboard(page, options = {}) {
       });
     }
     if (apiPath === '/api/repeat-status') return route.fulfill({ json: { repeatEnabled: false } });
-    if (apiPath === '/api/get-volume') return route.fulfill({ json: { volume: 0.5 } });
+    if (apiPath === '/api/get-volume') return route.fulfill({ json: { volume: 0.5, noisesVolume: 0.6 } });
     if (apiPath === '/api/pause-status') return route.fulfill({ json: { paused: false } });
 
     return route.fulfill({ status: 200, json: { ok: true } });
@@ -295,7 +295,7 @@ test('selecting a channel and a track sends playback requests', async ({ page })
 test('the volume is typed as a number and sent once', async ({ page }) => {
   const state = await mockSoundboard(page);
   await page.goto('/');
-  const box = page.getByLabel('Volume, percent');
+  const box = page.getByLabel('Music volume, percent');
   const sent = () => state.requests.filter(item => item.path === '/api/set-volume').map(item => item.body.volume);
   await expect(box).toHaveValue('50');
   await page.getByRole('button', { name: 'Select voice channel' }).click();
@@ -320,11 +320,19 @@ test('the volume is typed as a number and sent once', async ({ page }) => {
   await box.press('ArrowDown');
   await expect.poll(sent).toEqual([0.15, 1, 0.99]);
 
-  await page.getByRole('button', { name: 'Mute volume' }).click();
+  await page.getByRole('button', { name: 'Mute music' }).click();
   await expect(box).toHaveValue('0');
-  await page.getByRole('button', { name: 'Restore volume' }).click();
+  await page.getByRole('button', { name: 'Restore music' }).click();
   await expect(box).toHaveValue('99');
   expect(sent()).toEqual([0.15, 1, 0.99, 0, 0.99]);
+
+  const noises = page.getByLabel('Noises volume, percent');
+  await expect(noises).toHaveValue('60');
+  await noises.fill('80');
+  await noises.press('Enter');
+  await expect.poll(() => state.requests.filter(item => item.path === '/api/set-noises-volume').map(item => item.body.volume)).toEqual([0.8]);
+  await expect(box).toHaveValue('99');
+  expect(sent()).toHaveLength(5);
 });
 
 test('queueing a track updates the visible playlist', async ({ page }) => {

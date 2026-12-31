@@ -48,6 +48,7 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
   const repeatEnabled = new Map();
   const currentAudioFile = new Map();
   const currentVolume = new Map();
+  const noisesVolume = new Map();
   const activeAudioResources = new Map();
   const activeTranscoders = new Map();
   const playbackOffsets = new Map();
@@ -75,11 +76,13 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
   }
 
   // What a server plays at until someone changes its volume.
-  function getStartVolume() {
-    const configured = Number(process.env.START_VOLUME?.trim() || '50');
+  function startVolumeFrom(setting) {
+    const configured = Number(process.env[setting]?.trim() || '50');
     if (!Number.isFinite(configured)) return 0.5;
     return Math.min(100, Math.max(0, configured)) / 100;
   }
+  const getStartVolume = () => startVolumeFrom('START_VOLUME');
+  const getNoisesVolume = guildId => noisesVolume.get(guildId) ?? startVolumeFrom('START_NOISES_VOLUME');
 
   function getFadeLevel(guildId) {
     return fadeLevels.get(guildId) ?? 1;
@@ -93,7 +96,20 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
 
   function setFadeLevel(guildId, level) {
     fadeLevels.set(guildId, level);
-    activeAudioResources.get(guildId)?.volume?.setVolume(getEffectiveVolume(guildId));
+    applyVolumes(guildId);
+  }
+
+  // A mixer turns the music and the noises down itself, so that each keeps its own volume.
+  function applyVolumes(guildId) {
+    const mixer = activeMixers.get(guildId);
+    if (mixer) {
+      mixer.musicVolume = getEffectiveVolume(guildId);
+      mixer.soundVolume = getNoisesVolume(guildId);
+    } else {
+      activeAudioResources.get(guildId)?.volume?.setVolume(getEffectiveVolume(guildId));
+    }
+    const solo = soloSounds.get(guildId);
+    if (solo) solo.mixer.soundVolume = getNoisesVolume(guildId);
   }
 
   function cancelFade(guildId) {
@@ -225,6 +241,7 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
     repeatEnabled.clear();
     currentAudioFile.clear();
     currentVolume.clear();
+    noisesVolume.clear();
     activeAudioResources.clear();
     activeTranscoders.clear();
     playbackOffsets.clear();
@@ -392,7 +409,6 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
   function createMixerResource(mixer, title) {
     return createAudioResourceImpl(mixer, {
       inputType: StreamType.Raw,
-      inlineVolume: true,
       metadata: { title }
     });
   }
@@ -411,10 +427,10 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
     const ffmpeg = spawnPcm(musicPath, offsetSecs);
     const mixer = new SoundMixer(ffmpeg.stdout);
     const resource = createMixerResource(mixer, currentFile);
-    resource.volume.setVolume(getEffectiveVolume(guildId));
 
     setPlaybackResource(guildId, resource, ffmpeg, offsetSecs);
     activeMixers.set(guildId, mixer);
+    applyVolumes(guildId);
     addNoise(mixer, noisePath);
 
     const playbackStarted = waitForPlaybackStart(player, resource);
@@ -435,8 +451,8 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
     });
     const mixer = new SoundMixer();
     const resource = createMixerResource(mixer, 'sounds');
-    resource.volume.setVolume(currentVolume.get(guildId) ?? getStartVolume());
-    soloSounds.set(guildId, { player, mixer, resource });
+    soloSounds.set(guildId, { player, mixer });
+    applyVolumes(guildId);
     addNoise(mixer, noisePath);
 
     const finish = () => {
@@ -749,22 +765,21 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
     currentVolume.set(guildId, volume);
     console.log('New volume for guild:', guildId, currentVolume);
 
-    soloSounds.get(guildId)?.resource.volume.setVolume(volume);
-    const player = activeAudioPlayers.get(guildId);
-    if (player) {
-      const resource = player.state.resource;
-      if (resource && resource.volume) {
-        resource.volume.setVolume(getEffectiveVolume(guildId));
-      }
-    }
+    applyVolumes(guildId);
+    return true;
+  }
+
+  function setNoisesVolume(channelId, volume) {
+    const channel = getChannel(channelId);
+    if (!channel) return false;
+    noisesVolume.set(channel.guild.id, volume);
+    applyVolumes(channel.guild.id);
     return true;
   }
 
   function getVolume(channelId) {
-    const channel = getChannel(channelId);
-    if (!channel) return { volume: getStartVolume() };
-    const guildId = channel.guild.id;
-    return { volume: currentVolume.get(guildId) ?? getStartVolume() };
+    const guildId = getChannel(channelId)?.guild.id;
+    return { volume: currentVolume.get(guildId) ?? getStartVolume(), noisesVolume: getNoisesVolume(guildId) };
   }
 
   async function seek(channelId, offsetSecs) {
@@ -879,6 +894,7 @@ function createDiscordAudioService(discordClient, dependencies = {}) {
     toggleRepeat,
     getRepeatStatus,
     setCurrentVolume,
+    setNoisesVolume,
     getVolume,
     seek,
     nowPlaying,

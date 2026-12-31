@@ -15,6 +15,7 @@ function createAudioService(overrides = {}) {
     switchVoiceChannel: createSpy(() => true),
     toggleRepeat: createSpy(() => true),
     setCurrentVolume: createSpy(() => true),
+    setNoisesVolume: createSpy(() => true),
     getVolume: createSpy(() => ({ volume: 0.5 })),
     seek: createSpy(async () => true),
     nowPlaying: createSpy(async () => ({
@@ -286,6 +287,17 @@ describe('audio API', () => {
         [CHANNEL_ID, 0],
         [CHANNEL_ID, 1]
       ]);
+    });
+  });
+
+  test('POST /set-noises-volume changes only the noises', async () => {
+    const service = createAudioService();
+    await callAudioApi(service, async baseUrl => {
+      for (const [volume, status] of [[0.8, 200], [2, 400]]) {
+        assert.equal((await request(baseUrl, '/set-noises-volume', { method: 'POST', body: { channelId: CHANNEL_ID, volume } })).status, status);
+      }
+      assert.deepEqual(service.setNoisesVolume.calls, [[CHANNEL_ID, 0.8]]);
+      assert.equal(service.setCurrentVolume.calls.length, 0);
     });
   });
 

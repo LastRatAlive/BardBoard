@@ -136,7 +136,7 @@ describe('Discord audio service', () => {
     assert.equal(service.togglePause(UNKNOWN_CHANNEL), null);
     assert.equal(service.switchVoiceChannel(UNKNOWN_CHANNEL), false);
     assert.deepEqual(service.getRepeatStatus(UNKNOWN_CHANNEL), { repeatEnabled: false });
-    assert.deepEqual(service.getVolume(UNKNOWN_CHANNEL), { volume: 0.5 });
+    assert.equal(service.getVolume(UNKNOWN_CHANNEL).volume, 0.5);
     assert.deepEqual(await service.nowPlaying(UNKNOWN_CHANNEL), {
       song: null,
       elapsed: 0,
@@ -161,7 +161,7 @@ describe('Discord audio service', () => {
   test('connects, plays, pauses, resumes, changes volume and stops', async () => {
     const { service, players, connections, resources } = createHarness();
     assert.equal(service.setCurrentVolume(CHANNEL_ONE, 0), true);
-    assert.deepEqual(service.getVolume(CHANNEL_ONE), { volume: 0 });
+    assert.equal(service.getVolume(CHANNEL_ONE).volume, 0);
 
     assert.equal(await service.playAudioInDiscord('Music/theme.mp3', CHANNEL_ONE), true);
     assert.equal(connections.length, 1);
@@ -291,6 +291,25 @@ describe('Discord audio service', () => {
     service.shutdown();
   });
 
+  test('noises keep their own volume, over music and on their own', async () => {
+    const { service, resources } = createHarness();
+    service.setNoisesVolume(CHANNEL_ONE, 0.8);
+    await service.playAudioInDiscord('!noises/thunder.wav', CHANNEL_ONE);
+    assert.equal(resources[0].source.soundVolume, 0.8);
+    service.stopAudioInDiscord(CHANNEL_ONE);
+
+    await service.playAudioInDiscord('Music/theme.mp3', CHANNEL_ONE);
+    await service.playAudioInDiscord('!noises/thunder.wav', CHANNEL_ONE);
+    const mixer = resources.at(-1).source;
+    service.setCurrentVolume(CHANNEL_ONE, 0.15);
+    assert.deepEqual([mixer.musicVolume, mixer.soundVolume], [0.15, 0.8]);
+    service.setNoisesVolume(CHANNEL_ONE, 0.3);
+    assert.deepEqual([mixer.musicVolume, mixer.soundVolume], [0.15, 0.3]);
+    assert.deepEqual(service.getVolume(CHANNEL_ONE), { volume: 0.15, noisesVolume: 0.3 });
+    assert.equal(service.setNoisesVolume(UNKNOWN_CHANNEL, 1), false);
+    service.shutdown();
+  });
+
   test('a noise can be cut off over music or on its own, but music cannot', async () => {
     const { service, players, resources, transcoders } = createHarness();
     await service.playAudioInDiscord('!noises/thunder.wav', CHANNEL_ONE);
@@ -385,7 +404,7 @@ describe('Discord audio service', () => {
     assert.deepEqual(transcoders[0].kill.calls, [[]]);
     assert.deepEqual(resources.at(-1).playStream.destroy.calls, [[]]);
     assert.equal(service.isPlaying(CHANNEL_ONE), false);
-    assert.deepEqual(service.getVolume(CHANNEL_ONE), { volume: 0.5 });
+    assert.equal(service.getVolume(CHANNEL_ONE).volume, 0.5);
     assert.deepEqual(service.getRepeatStatus(CHANNEL_ONE), { repeatEnabled: false });
     assert.deepEqual(service.getQueue(CHANNEL_ONE), []);
     assert.equal(service.isFileInUse('queued.mp3'), false);
@@ -435,11 +454,11 @@ describe('Starting volume', () => {
   test('START_VOLUME applies until the volume is changed', async () => {
     process.env.START_VOLUME = '15';
     const { service, resources } = createHarness();
-    assert.deepEqual(service.getVolume(UNKNOWN_CHANNEL), { volume: 0.15 });
+    assert.equal(service.getVolume(UNKNOWN_CHANNEL).volume, 0.15);
     await service.playAudioInDiscord('first.mp3', CHANNEL_ONE);
     assert.deepEqual(resources[0].volume.setVolume.calls, [[0.15]]);
     service.setCurrentVolume(CHANNEL_ONE, 0.4);
-    assert.deepEqual(service.getVolume(CHANNEL_ONE), { volume: 0.4 });
+    assert.equal(service.getVolume(CHANNEL_ONE).volume, 0.4);
     service.shutdown();
   });
 
@@ -447,7 +466,7 @@ describe('Starting volume', () => {
     const { service } = createHarness();
     for (const [value, volume] of [['', 0.5], ['  ', 0.5], ['loud', 0.5], ['0', 0], ['150', 1], ['-5', 0]]) {
       process.env.START_VOLUME = value;
-      assert.deepEqual(service.getVolume(CHANNEL_ONE), { volume });
+      assert.equal(service.getVolume(CHANNEL_ONE).volume, volume);
     }
     service.shutdown();
   });
@@ -495,7 +514,7 @@ describe('Fades between tracks', () => {
 
     await advance(1000);
     assert.equal(lastVolume(resources[1]), 0.5);
-    assert.deepEqual(service.getVolume(CHANNEL_ONE), { volume: 0.5 });
+    assert.equal(service.getVolume(CHANNEL_ONE).volume, 0.5);
     service.shutdown();
   });
 
@@ -582,7 +601,8 @@ describe('Fades between tracks', () => {
     await advance(500);
     service.setCurrentVolume(CHANNEL_ONE, 1);
     await service.playAudioInDiscord('!noises/thunder.wav', CHANNEL_ONE);
-    assert.equal(resources[1].volume.setVolume.calls[0][0], 0.25);
+    assert.equal(resources[1].source.musicVolume, 0.25);
+    assert.equal(resources[1].source.soundVolume, 0.5);
     await advance(500);
     assert.equal(await switching, true);
     await advance(1000);

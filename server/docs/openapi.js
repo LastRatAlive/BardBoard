@@ -457,7 +457,30 @@ const openApiSpec = {
     '/set-volume': {
       post: {
         tags: ['audio'],
-        summary: 'Set volume (0..1)',
+        summary: 'Set the music volume (0..1)',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                allOf: [{ $ref: '#/components/schemas/ChannelRequest' }],
+                type: 'object',
+                properties: { volume: { type: 'number', minimum: 0, maximum: 1 } },
+                required: ['channelId', 'volume']
+              }
+            }
+          }
+        },
+        responses: {
+          200: { description: 'Volume set' },
+          400: { description: 'Invalid channelId or volume' }
+        }
+      }
+    },
+    '/set-noises-volume': {
+      post: {
+        tags: ['audio'],
+        summary: 'Set the volume of noises (0..1)',
         requestBody: {
           required: true,
           content: {
@@ -480,7 +503,7 @@ const openApiSpec = {
     '/get-volume': {
       get: {
         tags: ['audio'],
-        summary: 'Read current volume',
+        summary: 'Read the current music and noises volumes',
         parameters: [{ $ref: '#/components/parameters/ChannelIdQuery' }],
         responses: {
           200: { description: 'Volume' },
